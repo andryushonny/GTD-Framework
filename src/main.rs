@@ -176,9 +176,7 @@ async fn run(s: Settings) -> Result<()> {
         match bot.get_me().send().await {
             Ok(me) => {
                 tracing::info!(bot = %me.username(), "connected to Telegram");
-                if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-                    println!("GTD bot @{} is running. Ctrl+C to stop.", me.username());
-                }
+                *app.stats.bot_name.lock().unwrap_or_else(|e| e.into_inner()) = me.username().to_string();
                 break;
             }
             Err(teloxide_core::RequestError::Api(teloxide_core::ApiError::InvalidToken)) => {

@@ -53,36 +53,69 @@ fn backup_age(db: &Db) -> String {
     last.map_or("never".into(), |t| ago(Utc::now().timestamp() - t))
 }
 
-/// Redraws one line in place every `refresh_sec` while running in a terminal.
+fn dashboard(app: &App) -> Result<Vec<String>> {
+    let st = &app.stats;
+    let c = app.db.counts(None, app.today())?;
+    let name = st.bot_name.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let online = st.online.load(Ordering::Relaxed);
+    let last_error = match &*st.last_error.lock().unwrap_or_else(|e| e.into_inner()) {
+        Some((at, msg)) => {
+            let msg: String = msg.chars().take(70).collect();
+            format!("{} ({msg})", ago(Utc::now().timestamp() - at))
+        }
+        None => "-".into(),
+    };
+    let local = Utc::now().with_timezone(&app.s.tz);
+    Ok(vec![
+        format!(
+            "GTD Framework {}{}",
+            env!("CARGO_PKG_VERSION"),
+            if name.is_empty() { String::new() } else { format!("  @{name}") }
+        ),
+        format!(
+            "{}   up {}   errors {}",
+            if online { "\x1b[32m● online\x1b[0m" } else { "\x1b[33m● connecting\x1b[0m" },
+            uptime(st.started.elapsed()),
+            st.errors.load(Ordering::Relaxed)
+        ),
+        String::new(),
+        format!("users      {}", app.db.user_count()?),
+        format!("inbox      {}", c.inbox),
+        format!("next       {}", c.next),
+        format!("due today  {}", c.due),
+        format!("waiting    {}", c.waiting),
+        format!("upcoming   {}", c.scheduled - c.due),
+        format!("someday    {}", c.someday),
+        String::new(),
+        format!("backup     {}", backup_age(&app.db)),
+        format!("last error {last_error}"),
+        format!("updated    {}   Ctrl+C to stop", local.format("%H:%M:%S")),
+    ])
+}
+
+/// Live status block, redrawn in place every `refresh_sec` while in a terminal.
 pub async fn status_line(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
     let c = &app.s.cfg.console;
     if !c.status_line || !std::io::stdout().is_terminal() {
         return;
     }
     let every = Duration::from_secs(c.refresh_sec);
+    let mut first = true;
     loop {
-        let line = (|| -> Result<String> {
-            let counts = app.db.counts(None, app.today())?;
-            let st = &app.stats;
-            let online = st.online.load(Ordering::Relaxed);
-            Ok(format!(
-                "GTD {} up {} | users {} | {} | backup {} | errors {}",
-                if online { "\x1b[32m● online\x1b[0m" } else { "\x1b[33m● connecting\x1b[0m" },
-                uptime(st.started.elapsed()),
-                app.db.user_count()?,
-                lists(&counts),
-                backup_age(&app.db),
-                st.errors.load(Ordering::Relaxed),
-            ))
-        })()
-        .unwrap_or_else(|e| format!("GTD status error: {e}"));
+        let lines = dashboard(&app).unwrap_or_else(|e| vec![format!("GTD status error: {e}")]);
         {
             let mut out = std::io::stdout().lock();
-            let _ = write!(out, "\r\x1b[2K{line}");
+            // First time: clear the screen. Then: go home, overwrite each line,
+            // clear what is left below (e.g. log lines printed meanwhile).
+            let _ = write!(out, "{}", if first { "\x1b[2J\x1b[H" } else { "\x1b[H" });
+            for l in &lines {
+                let _ = writeln!(out, "{l}\x1b[K");
+            }
+            let _ = write!(out, "\x1b[J");
             let _ = out.flush();
         }
+        first = false;
         if sleep_or_stop(&mut shutdown, every).await {
-            println!();
             break;
         }
     }

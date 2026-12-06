@@ -41,6 +41,7 @@ impl Default for BotCfg {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct GtdCfg {
+    pub keep_chat_messages: usize,
     pub morning_digest: Option<String>,
     pub weekly_review_day: String,
     pub weekly_review_time: Option<String>,
@@ -53,6 +54,7 @@ pub struct GtdCfg {
 impl Default for GtdCfg {
     fn default() -> Self {
         Self {
+            keep_chat_messages: 5,
             morning_digest: Some("08:30".into()),
             weekly_review_day: "sun".into(),
             weekly_review_time: Some("18:00".into()),

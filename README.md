@@ -5,6 +5,7 @@ A self-hosted Telegram bot for **Getting Things Done**. Type anything, sort it w
 - **One binary, one SQLite file.** No server, domain or database to set up. Runs on a laptop behind NAT or on a $3 VPS.
 - **Nothing gets lost.** Every message is on disk before the bot answers ([how](#data-safety)).
 - **Built for one thumb.** The whole menu is 3 buttons, and each decision is one tap.
+- **The chat stays clean.** Only the last 5 messages stay. Older ones are deleted, and your items stay safe in the database.
 - **Your own bot.** Put your token in `.env` and run. Anyone who writes to your bot gets their own separate lists.
 - Rust, ~10 MB binary, ~15 MB RAM, no CPU use when idle.
 
@@ -39,7 +40,7 @@ GTD has five steps. Here is what you do at each one and what the bot does:
 **Every button in the bot:**
 
 ```
-Bottom menu (always visible)   [ 📥 Inbox (4) ] [ ▶️ Now (3) ] [ 🔄 Review ]
+Bottom menu (always visible)   [ 📥 Inbox ] [ ▶️ Now ] [ 🔄 Review ]
 
 Inbox card                     [ ✅ Done ] [ ▶️ Next ] [ 📅 Date ]
                                [ ⏳ Waiting ] [ 💭 Someday ] [ 🗑 ]
@@ -95,16 +96,29 @@ On Windows, use `gtd.exe` with the same commands.
 
 ## Console
 
-Run it in a terminal (`gtd run`) to see one live status line:
+Run it in a terminal (`gtd run`) to see a live status block, redrawn in place every 5 seconds:
 
 ```
-GTD ● online up 3h12m | users 1 | inbox 4 | next 11 | due 3 | waiting 2 | upcoming 7 | someday 9 | backup 12m ago | errors 0
+GTD Framework 0.0.2  @your_gtd_bot
+● online   up 3h12m   errors 0
+
+users      1
+inbox      4
+next       11
+due today  3
+waiting    2
+upcoming   7
+someday    9
+
+backup     12m ago
+last error -
+updated    19:13:05   Ctrl+C to stop
 ```
 
 While it runs in the background, use `gtd status` from any terminal:
 
 ```
-GTD Framework 0.0.1
+GTD Framework 0.0.2
 bot       running
 database  ./gtd-data/gtd.db (schema v1, 84 KB)
 users     1
@@ -160,6 +174,7 @@ config.yaml   .env   gtd-data/ (gtd.db, backups/, logs/)
 |---|---|---|
 | `bot.timezone` | `UTC` | Decides what "today" is and when the reminders fire. |
 | `bot.admin_user_ids` | `[]` | Who receives backup files. |
+| `gtd.keep_chat_messages` | `5` | Messages left in the chat. Older ones are deleted. `0` turns this off. Telegram allows deleting only messages younger than 48 hours. |
 | `gtd.morning_digest` | `08:30` | Daily list of what to do. `null` turns it off. |
 | `gtd.weekly_review_day` / `_time` | `sun` / `18:00` | Weekly review reminder. |
 | `gtd.waiting_followup_days` | `7` | When to flag Waiting items. |
@@ -186,7 +201,7 @@ src/
 ├─ db.rs          SQLite: schema migrations, every query, transactional capture
 ├─ backup.rs      snapshots, rotation, restore, single-instance lock
 ├─ scheduler.rs   digest, weekly review prompt, periodic backup, purge
-├─ console.rs     live status line, `gtd status`
+├─ console.rs     live status block, `gtd status`
 ├─ logging.rs     rotating file + terminal logs
 └─ bot/
    ├─ mod.rs      polling loop (offset in SQLite), message and button handlers

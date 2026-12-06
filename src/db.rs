@@ -12,7 +12,8 @@ use crate::gtd::{self, Recur, Status};
 
 /// Schema migrations. Index + 1 = schema version (PRAGMA user_version).
 /// Never edit an applied migration: append a new one.
-const MIGRATIONS: &[&str] = &[r#"
+const MIGRATIONS: &[&str] = &[
+    r#"
 CREATE TABLE users (
     id          INTEGER PRIMARY KEY,           -- Telegram user id
     chat_id     INTEGER NOT NULL,              -- private chat id
@@ -46,7 +47,18 @@ CREATE TABLE meta (
     key         TEXT PRIMARY KEY,
     value       TEXT NOT NULL
 );
-"#];
+"#,
+    r#"
+-- Messages visible in each chat, so old ones can be deleted (keeps the chat clean).
+CREATE TABLE chat_log (
+    chat_id     INTEGER NOT NULL,
+    msg_id      INTEGER NOT NULL,
+    menu        INTEGER NOT NULL DEFAULT 0,    -- carries the bottom menu keyboard
+    at          INTEGER NOT NULL,
+    PRIMARY KEY (chat_id, msg_id)
+);
+"#,
+];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
@@ -198,6 +210,41 @@ impl Db {
 
     pub fn set_offset(&self, offset: i64) -> Result<()> {
         self.meta_set("tg_offset", &offset.to_string())
+    }
+
+    // ---- chat cleanup ----
+
+    pub fn log_msg(&self, chat_id: i64, msg_id: i64, menu: bool, now: i64) -> Result<()> {
+        self.lock().execute(
+            "INSERT INTO chat_log(chat_id,msg_id,menu,at) VALUES(?1,?2,?3,?4) ON CONFLICT DO NOTHING",
+            params![chat_id, msg_id, menu, now],
+        )?;
+        Ok(())
+    }
+
+    /// Messages to delete: all but the newest `keep`, and never the newest message
+    /// that carries the menu keyboard (deleting it can hide the menu).
+    pub fn old_msgs(&self, chat_id: i64, keep: usize) -> Result<Vec<i64>> {
+        let c = self.lock();
+        let mut st = c.prepare(
+            "SELECT msg_id FROM (
+                 SELECT msg_id FROM chat_log WHERE chat_id=?1 ORDER BY msg_id DESC LIMIT 100 OFFSET ?2
+             )
+             WHERE msg_id <> coalesce((SELECT max(msg_id) FROM chat_log WHERE chat_id=?1 AND menu=1), -1)
+             ORDER BY msg_id DESC",
+        )?;
+        let rows = st.query_map(params![chat_id, keep as i64], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn forget_msgs(&self, chat_id: i64, ids: &[i64]) -> Result<()> {
+        let mut c = self.lock();
+        let tx = c.transaction()?;
+        for id in ids {
+            tx.execute("DELETE FROM chat_log WHERE chat_id=?1 AND msg_id=?2", params![chat_id, id])?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     // ---- users ----
@@ -499,6 +546,22 @@ mod tests {
         assert!(db.now_items(1, today, 10).unwrap().is_empty());
         let c = db.counts(Some(1), today).unwrap();
         assert_eq!((c.scheduled, c.due, c.done), (2, 0, 1));
+    }
+
+    #[test]
+    fn chat_cleanup_keeps_last_and_menu() {
+        let (_d, db) = db();
+        db.log_msg(1, 10, true, 0).unwrap(); // menu message
+        for id in 11..=17 {
+            db.log_msg(1, id, false, 0).unwrap();
+        }
+        db.log_msg(2, 99, false, 0).unwrap(); // other chat untouched
+        let old = db.old_msgs(1, 5).unwrap();
+        assert_eq!(old, vec![12, 11]);
+        db.forget_msgs(1, &old).unwrap();
+        assert!(db.old_msgs(1, 5).unwrap().is_empty());
+        db.log_msg(1, 18, true, 0).unwrap(); // newer menu: 10 may go now
+        assert_eq!(db.old_msgs(1, 5).unwrap(), vec![13, 10]);
     }
 
     #[test]

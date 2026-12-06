@@ -25,6 +25,8 @@ use ui::Screen;
 /// Live numbers for the console status line.
 pub struct Stats {
     pub started: Instant,
+    pub bot_name: Mutex<String>,
+    pub last_error: Mutex<Option<(i64, String)>>,
     pub online: AtomicBool,
     pub errors: AtomicU64,
     pub updates: AtomicU64,
@@ -32,9 +34,17 @@ pub struct Stats {
 }
 
 impl Stats {
+    /// Counts an error and keeps its text for the console.
+    pub fn error(&self, msg: impl Into<String>) {
+        self.errors.fetch_add(1, Ordering::Relaxed);
+        *self.last_error.lock().unwrap_or_else(|e| e.into_inner()) = Some((now_ts(), msg.into()));
+    }
+
     pub fn new() -> Self {
         Self {
             started: Instant::now(),
+            bot_name: Mutex::new(String::new()),
+            last_error: Mutex::new(None),
             online: AtomicBool::new(false),
             errors: AtomicU64::new(0),
             updates: AtomicU64::new(0),
@@ -98,12 +108,45 @@ impl App {
     // ---------- Telegram calls: failures are logged, never fatal ----------
 
     pub async fn send(&self, chat: i64, text: String, markup: Option<ReplyMarkup>) {
+        let menu = matches!(markup, Some(ReplyMarkup::Keyboard(_)));
         let mut req = self.bot.send_message(ChatId(chat), text).parse_mode(ParseMode::Html);
         if let Some(m) = markup {
             req = req.reply_markup(m);
         }
-        if let Err(e) = req.send().await {
-            log_send_error(chat, &e);
+        match req.send().await {
+            Ok(m) => self.track(chat, m.id, menu).await,
+            Err(e) => log_send_error(chat, &e),
+        }
+    }
+
+    /// Remembers a chat message and deletes the ones beyond the last
+    /// `keep_chat_messages`, so the chat always stays short.
+    async fn track(&self, chat: i64, msg: MessageId, menu: bool) {
+        let keep = self.s.cfg.gtd.keep_chat_messages;
+        if keep == 0 {
+            return;
+        }
+        let old = match self
+            .db
+            .log_msg(chat, i64::from(msg.0), menu, now_ts())
+            .and_then(|_| self.db.old_msgs(chat, keep))
+        {
+            Ok(old) => old,
+            Err(e) => {
+                tracing::warn!(error = %e, "chat log failed");
+                return;
+            }
+        };
+        if old.is_empty() {
+            return;
+        }
+        let ids: Vec<MessageId> = old.iter().map(|id| MessageId(*id as i32)).collect();
+        // Best effort: messages older than 48 h cannot be deleted; forget them anyway.
+        if let Err(e) = self.bot.delete_messages(ChatId(chat), ids).send().await {
+            tracing::debug!(chat, error = %e, "deleteMessages failed");
+        }
+        if let Err(e) = self.db.forget_msgs(chat, &old) {
+            tracing::warn!(error = %e, "chat log cleanup failed");
         }
     }
 
@@ -112,10 +155,8 @@ impl App {
         self.send(chat, text, markup).await;
     }
 
-    async fn send_with_menu(&self, chat: i64, user: i64, text: String) -> Result<()> {
-        let c = self.db.counts(Some(user), self.today())?;
-        self.send(chat, text, Some(ReplyMarkup::Keyboard(ui::main_keyboard(&c)))).await;
-        Ok(())
+    async fn send_with_menu(&self, chat: i64, text: String) {
+        self.send(chat, text, Some(ReplyMarkup::Keyboard(ui::main_keyboard()))).await;
     }
 
     /// Replaces a message in place (cards flip without spamming the chat).
@@ -157,6 +198,7 @@ impl App {
         let user = from.id.0 as i64;
         let chat = m.chat.id.0;
         let name = from.full_name();
+        self.track(chat, m.id, false).await;
         let now = now_ts();
         let limits = &self.s.cfg.limits;
 
@@ -178,7 +220,8 @@ impl App {
         match text {
             "/start" | "/help" => {
                 self.db.touch_user(user, chat, &name, now)?;
-                return self.send_with_menu(chat, user, ui::WELCOME.into()).await;
+                self.send_with_menu(chat, ui::WELCOME.into()).await;
+                return Ok(());
             }
             t if t.starts_with(ui::BTN_INBOX) => {
                 self.db.touch_user(user, chat, &name, now)?;
@@ -239,7 +282,8 @@ impl App {
             Capture::Saved(id) => tracing::info!(user, item = id, text = %redact(text), "captured"),
             Capture::Duplicate(id) => tracing::info!(user, item = id, "re-delivered message, already saved"),
         }
-        self.send_with_menu(chat, user, "✓ Saved to Inbox".into()).await
+        self.send_with_menu(chat, "✓ Saved to Inbox".into()).await;
+        Ok(())
     }
 
     async fn on_callback(&self, q: &CallbackQuery) -> Result<()> {
@@ -417,7 +461,7 @@ pub async fn poll(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
             Ok(o) => o,
             Err(e) => {
                 tracing::error!(error = %e, "cannot read offset from database");
-                app.stats.errors.fetch_add(1, Ordering::Relaxed);
+                app.stats.error(format!("database: {e}"));
                 if sleep_or_stop(&mut shutdown, backoff).await {
                     break;
                 }
@@ -444,7 +488,7 @@ pub async fn poll(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
             }
             Err(e) => {
                 app.stats.online.store(false, Ordering::Relaxed);
-                app.stats.errors.fetch_add(1, Ordering::Relaxed);
+                app.stats.error(format!("telegram: {e}"));
                 match &e {
                     RequestError::Api(ApiError::TerminatedByOtherGetUpdates) => tracing::error!(
                         "another program is polling this bot token. Stop the other copy (only one may run)"
@@ -471,12 +515,12 @@ pub async fn poll(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
                     failing = (-1, 0);
                     if let Err(e) = app.db.set_offset(next) {
                         tracing::error!(error = %e, "cannot store offset");
-                        app.stats.errors.fetch_add(1, Ordering::Relaxed);
+                        app.stats.error(format!("database: {e}"));
                         break;
                     }
                 }
                 Err(e) => {
-                    app.stats.errors.fetch_add(1, Ordering::Relaxed);
+                    app.stats.error(format!("{e:#}"));
                     failing = if failing.0 == id { (id, failing.1 + 1) } else { (id, 1) };
                     if failing.1 >= 5 {
                         tracing::error!(update = id, error = %format!("{e:#}"), "update failed 5 times, skipping it");

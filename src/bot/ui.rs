@@ -9,7 +9,7 @@ use anyhow::Result;
 use chrono::{Datelike, Duration, NaiveDate, Weekday};
 use teloxide_core::types::{InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, KeyboardMarkup};
 
-use crate::db::{Counts, Db, Item};
+use crate::db::{Db, Item};
 use crate::gtd::{self, Recur, Status};
 
 pub const BTN_INBOX: &str = "📥 Inbox";
@@ -46,14 +46,11 @@ fn markup(rows: Vec<Vec<InlineKeyboardButton>>) -> InlineKeyboardMarkup {
     InlineKeyboardMarkup::new(rows)
 }
 
-/// The always-visible bottom menu: 3 buttons, with live counters.
-pub fn main_keyboard(c: &Counts) -> KeyboardMarkup {
-    let inbox = if c.inbox > 0 { format!("{BTN_INBOX} ({})", c.inbox) } else { BTN_INBOX.to_string() };
-    let now_n = c.due + c.next;
-    let now = if now_n > 0 { format!("{BTN_NOW} ({now_n})") } else { BTN_NOW.to_string() };
+/// The always-visible bottom menu: 3 plain buttons.
+pub fn main_keyboard() -> KeyboardMarkup {
     KeyboardMarkup::new(vec![vec![
-        KeyboardButton::new(inbox),
-        KeyboardButton::new(now),
+        KeyboardButton::new(BTN_INBOX),
+        KeyboardButton::new(BTN_NOW),
         KeyboardButton::new(BTN_REVIEW),
     ]])
     .resize_keyboard()

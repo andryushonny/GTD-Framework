@@ -23,7 +23,7 @@ const FANOUT_PAUSE: Duration = Duration::from_millis(50);
 pub async fn run(app: Arc<App>, mut shutdown: watch::Receiver<bool>) {
     loop {
         if let Err(e) = tick(&app).await {
-            app.stats.errors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            app.stats.error(format!("scheduler: {e:#}"));
             tracing::error!(error = %format!("{e:#}"), "scheduler job failed");
         }
         if sleep_or_stop(&mut shutdown, TICK).await {
