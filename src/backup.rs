@@ -136,7 +136,8 @@ pub fn restore(paths: &Paths, src: &Path, synchronous: &str) -> Result<Option<Pa
     }
     let tmp = paths.db.with_extension("restore");
     fs::copy(src, &tmp).with_context(|| format!("cannot copy {}", src.display()))?;
-    File::open(&tmp)?.sync_all()?;
+    // Write access is required to flush on Windows.
+    File::options().write(true).open(&tmp)?.sync_all()?;
     // A stale WAL from the old database must never be replayed onto the new one.
     for ext in ["db-wal", "db-shm"] {
         let p = paths.db.with_extension(ext);

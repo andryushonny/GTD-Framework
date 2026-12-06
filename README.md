@@ -104,7 +104,7 @@ GTD ● online up 3h12m | users 1 | inbox 4 | next 11 | due 3 | waiting 2 | upco
 While it runs in the background, use `gtd status` from any terminal:
 
 ```
-GTD Framework 0.1.0
+GTD Framework 0.0.1
 bot       running
 database  ./gtd-data/gtd.db (schema v1, 84 KB)
 users     1
