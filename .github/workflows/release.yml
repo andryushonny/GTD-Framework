@@ -1,10 +1,20 @@
-# Push a tag like v0.1.0 -> ready-to-run archives appear on the GitHub Releases page.
+# Ready-to-run archives on the GitHub Releases page. Two ways to start it:
+#  - push a tag:  git tag v0.0.1 && git push origin v0.0.1
+#  - or GitHub > Actions > release > Run workflow, enter the version (v0.0.1);
+#    the tag is created on the selected branch.
 name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version tag, e.g. v0.0.1"
+        required: true
 permissions:
   contents: write
+env:
+  TAG: ${{ inputs.version || github.ref_name }}
 jobs:
   build:
     strategy:
@@ -27,7 +37,7 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          dir="gtd-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          dir="gtd-${TAG}-${{ matrix.name }}"
           mkdir -p "$dir"
           if [[ "${{ matrix.target }}" == *windows* ]]; then
             cp "target/${{ matrix.target }}/release/gtd.exe" "$dir/"
@@ -44,4 +54,8 @@ jobs:
           fi
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.TAG }}
+          name: GTD Framework ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
           files: gtd-*.*
