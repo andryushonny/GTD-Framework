@@ -1,0 +1,35 @@
+# systemd unit. Install:
+#   sudo useradd --system --home /opt/gtd --shell /usr/sbin/nologin gtd
+#   sudo mkdir -p /opt/gtd && sudo cp gtd config.yaml .env /opt/gtd/ && sudo chown -R gtd:gtd /opt/gtd
+#   sudo cp gtd.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now gtd
+# Logs: /opt/gtd/gtd-data/logs/  (or: journalctl -u gtd)
+# State: sudo -u gtd /opt/gtd/gtd --config /opt/gtd/config.yaml status
+
+[Unit]
+Description=GTD Telegram bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=gtd
+Group=gtd
+WorkingDirectory=/opt/gtd
+ExecStart=/opt/gtd/gtd --config /opt/gtd/config.yaml run
+# SIGTERM -> clean stop with a final backup.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=always
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/opt/gtd
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,81 @@
+# GTD Framework — configuration.
+# Copy to config.yaml (or run `gtd init`) and edit.
+# The bot token is NOT here: put it in .env next to this file:
+#   TELEGRAM_BOT_TOKEN=123456:ABC...
+# Every key is optional; the value shown is the default.
+
+bot:
+  # IANA time zone. Decides what "today" is, and when the digest/review fire.
+  timezone: "UTC"                 # e.g. "Europe/Prague", "Europe/Moscow"
+  # Long-polling timeout for getUpdates, seconds (1..50).
+  poll_timeout_sec: 25
+  # Telegram user IDs that get backup files and service alerts.
+  # Find your ID: send /start to the bot, run `gtd status`, or ask @userinfobot.
+  # Backups contain ALL users' data — list only people you trust.
+  admin_user_ids: []
+
+gtd:
+  # Daily morning digest: today's tasks + Next + stale Waiting. null = off.
+  morning_digest: "08:30"
+  # Weekly review reminder. Day: mon|tue|wed|thu|fri|sat|sun. Time null = off.
+  weekly_review_day: "sun"
+  weekly_review_time: "18:00"
+  # A Waiting item older than this many days is flagged in the digest. 0 = off.
+  waiting_followup_days: 7
+  # Deleted items stay recoverable (in the database) this many days.
+  trash_retention_days: 30
+  # Completed one-off items are kept this many days. 0 = keep forever.
+  done_retention_days: 0
+  # Max items shown as buttons in the Now list.
+  now_list_limit: 30
+
+limits:
+  # Anyone who writes to the bot gets their own lists. These protect the database.
+  max_text_len: 4096              # longer messages are rejected (not silently cut)
+  max_msgs_per_minute: 30         # per user
+  max_users: 0                    # 0 = unlimited
+  max_items_per_user: 10000       # open (not done/deleted) items
+
+storage:
+  # Everything lives here: gtd.db, backups/, logs/. Relative to this file.
+  # Moving the bot = stop it, copy this folder + config.yaml + .env, start it.
+  data_dir: "gtd-data"
+  # SQLite durability: FULL (safest, default) | NORMAL | EXTRA.
+  synchronous: "FULL"
+
+backup:
+  # Consistent online snapshot (VACUUM INTO), verified with integrity_check.
+  interval_hours: 6               # 0 = only on startup/shutdown
+  on_startup: true
+  on_shutdown: true
+  # Rotation: keep the newest N snapshots, plus the newest one of each of the
+  # last D days.
+  keep_last: 8
+  keep_daily: 14
+  # Also send a snapshot to every admin in Telegram (free off-site copy).
+  send_to_admins: "daily"         # off | daily | weekly
+
+logging:
+  # Levels: error | warn | info | debug | trace. Also accepts filter syntax,
+  # e.g. "info,gtd=debug".
+  level: "info"                   # file log
+  console_level: "warn"           # terminal (the status line is separate)
+  to_file: true                   # gtd-data/logs/gtd.YYYY-MM-DD.log
+  format: "pretty"                # pretty | json
+  retention_days: 14              # number of daily log files kept
+  # Write task texts into logs. Off = only ids and actions (safe to share logs).
+  log_content: false
+
+console:
+  # Live one-line status in the terminal (only when run in a terminal).
+  status_line: true
+  refresh_sec: 5
+
+network:
+  # Proxy for Telegram API, if it is blocked: http://, https:// or socks5://
+  proxy: null
+  # Custom Bot API server (self-hosted telegram-bot-api, or a test mock).
+  # null = https://api.telegram.org
+  api_url: null
+  # Max pause between retries when Telegram/network is down, seconds.
+  retry_backoff_max_sec: 60

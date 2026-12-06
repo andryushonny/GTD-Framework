@@ -1,0 +1,47 @@
+# Push a tag like v0.1.0 -> ready-to-run archives appear on the GitHub Releases page.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest,    target: x86_64-unknown-linux-musl,  name: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, name: linux-arm64 }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,     name: windows-x86_64 }
+          - { os: macos-latest,     target: aarch64-apple-darwin,       name: macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          dir="gtd-${GITHUB_REF_NAME}-${{ matrix.name }}"
+          mkdir -p "$dir"
+          if [[ "${{ matrix.target }}" == *windows* ]]; then
+            cp "target/${{ matrix.target }}/release/gtd.exe" "$dir/"
+            cp deploy/windows/*.ps1 "$dir/"
+          else
+            cp "target/${{ matrix.target }}/release/gtd" "$dir/"
+            cp deploy/linux/* "$dir/"
+          fi
+          cp config.example.yaml .env.example README.md LICENSE "$dir/"
+          if [[ "${{ matrix.target }}" == *windows* ]]; then
+            7z a "$dir.zip" "$dir" > /dev/null
+          else
+            tar czf "$dir.tar.gz" "$dir"
+          fi
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: gtd-*.*

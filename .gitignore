@@ -1,0 +1,31 @@
+# Build output
+/target/
+
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Your personal config (commit only config.example.yaml)
+config.yaml
+!config.example.yaml
+
+# Data: database, WAL files, backups, logs, lock
+gtd-data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+backups/
+logs/
+*.log
+gtd.lock
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
