@@ -18,7 +18,7 @@ gtd:
   # Keep the chat clean: only the last N messages stay, older ones are deleted
   # (yours and the bot's; your items stay safe in the database). 0 = off.
   # Telegram allows deleting only messages younger than 48 hours.
-  keep_chat_messages: 5
+  keep_chat_messages: 10
   # Daily morning digest: today's tasks + Next + stale Waiting. null = off.
   morning_digest: "08:30"
   # Weekly review reminder. Day: mon|tue|wed|thu|fri|sat|sun. Time null = off.

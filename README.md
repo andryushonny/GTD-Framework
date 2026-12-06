@@ -5,7 +5,7 @@ A self-hosted Telegram bot for **Getting Things Done**. Type anything, sort it w
 - **One binary, one SQLite file.** No server, domain or database to set up. Runs on a laptop behind NAT or on a $3 VPS.
 - **Nothing gets lost.** Every message is on disk before the bot answers ([how](#data-safety)).
 - **Built for one thumb.** The whole menu is 3 buttons, and each decision is one tap.
-- **The chat stays clean.** Only the last 5 messages stay. Older ones are deleted, and your items stay safe in the database.
+- **The chat stays clean.** Only the last 10 messages stay. Older ones are deleted, and your items stay safe in the database.
 - **Your own bot.** Put your token in `.env` and run. Anyone who writes to your bot gets their own separate lists.
 - Rust, ~10 MB binary, ~15 MB RAM, no CPU use when idle.
 
@@ -174,7 +174,7 @@ config.yaml   .env   gtd-data/ (gtd.db, backups/, logs/)
 |---|---|---|
 | `bot.timezone` | `UTC` | Decides what "today" is and when the reminders fire. |
 | `bot.admin_user_ids` | `[]` | Who receives backup files. |
-| `gtd.keep_chat_messages` | `5` | Messages left in the chat. Older ones are deleted. `0` turns this off. Telegram allows deleting only messages younger than 48 hours. |
+| `gtd.keep_chat_messages` | `10` | Messages left in the chat. Older ones are deleted. `0` turns this off. Telegram allows deleting only messages younger than 48 hours. |
 | `gtd.morning_digest` | `08:30` | Daily list of what to do. `null` turns it off. |
 | `gtd.weekly_review_day` / `_time` | `sun` / `18:00` | Weekly review reminder. |
 | `gtd.waiting_followup_days` | `7` | When to flag Waiting items. |

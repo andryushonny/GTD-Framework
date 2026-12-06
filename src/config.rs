@@ -54,7 +54,7 @@ pub struct GtdCfg {
 impl Default for GtdCfg {
     fn default() -> Self {
         Self {
-            keep_chat_messages: 5,
+            keep_chat_messages: 10,
             morning_digest: Some("08:30".into()),
             weekly_review_day: "sun".into(),
             weekly_review_time: Some("18:00".into()),
